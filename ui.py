@@ -1,9 +1,11 @@
 """Local demo for Curator.
 
-GET / serves ui/index.html. POST /ask reads {"question", "role"} and returns
-the answer, citations, and trail from policy_rag.consult(). The page is the
-only place that changes how an answer looks. The server listens on
-127.0.0.1 and does not call anything else to answer a question.
+GET / serves ui/index.html. GET /pdf/<path> serves one PDF from
+knowledge_test/ and rejects every path that leaves that folder.
+POST /ask reads {"question", "role"} and returns the answer, citations,
+and trail from policy_rag.consult(). The page is the only place that
+changes how an answer looks. The server listens on 127.0.0.1 and does
+not call anything else to answer a question.
 """
 
 import argparse
@@ -12,6 +14,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import engine
 import policy_rag
@@ -50,9 +53,16 @@ def make_server(port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
 
 class CuratorHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        if self._route() != "/":
-            self.send_error(404)
+        route = self._route()
+        if route == "/":
+            self._serve_index()
             return
+        if route.startswith("/pdf/"):
+            self._serve_pdf(route)
+            return
+        self.send_error(404)
+
+    def _serve_index(self) -> None:
         try:
             body = INDEX_PATH.read_bytes()
         except OSError:
@@ -63,6 +73,26 @@ class CuratorHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Security-Policy", _page_policy())
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_pdf(self, route: str) -> None:
+        pdf = corpus_file(route)
+        if pdf is None:
+            self.send_error(404)
+            return
+        try:
+            body = pdf.read_bytes()
+        except OSError:
+            self.send_error(404)
+            return
+        name = pdf.name.replace("\\", "").replace('"', "").replace("\r", "").replace("\n", "")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Disposition", f'inline; filename="{name}"')
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -135,6 +165,59 @@ class CuratorHandler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt: str, *args: Any) -> None:
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+
+def corpus_file(request_path: str) -> Path | None:
+    """A PDF inside knowledge_test/, or None when the path leaves that folder.
+
+    Citations name the file, not its department folder, so a single path
+    segment is looked up by file name. ``..``, absolute paths, and symlinks
+    that resolve outside the folder are rejected. Nothing else on disk is read.
+    """
+    route = request_path.split("?", 1)[0]
+    if not route.startswith("/pdf/"):
+        return None
+    raw = unquote(route[len("/pdf/") :])
+    if not raw or "\x00" in raw:
+        return None
+    parts: list[str] = []
+    for part in raw.replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            return None
+        parts.append(part)
+    if not parts:
+        return None
+    root = policy_rag.CORPUS_DIR.resolve()
+    found = _pdf_inside(root, root.joinpath(*parts))
+    if found is not None:
+        return found
+    if len(parts) != 1:
+        return None
+    name = parts[0]
+    matches: list[Path] = []
+    for path in root.rglob("*"):
+        if path.name != name:
+            continue
+        resolved = _pdf_inside(root, path)
+        if resolved is not None and resolved not in matches:
+            matches.append(resolved)
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _pdf_inside(root: Path, path: Path) -> Path | None:
+    """The resolved PDF when it is a real file inside root."""
+    try:
+        resolved = path.resolve()
+        resolved.relative_to(root)
+    except (OSError, ValueError):
+        return None
+    if resolved.is_file() and resolved.suffix.lower() == ".pdf":
+        return resolved
+    return None
 
 
 def _page_policy() -> str:

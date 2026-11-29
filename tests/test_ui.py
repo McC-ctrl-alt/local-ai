@@ -4,6 +4,8 @@ import json
 import threading
 import unittest
 from http.client import HTTPConnection
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import ui
@@ -60,6 +62,9 @@ class DemoServerTests(unittest.TestCase):
         self.assertIn("What should a manager confirm during Week 1?", page)
         self.assertIn("What is the standard vacation entitlement for a full year?", page)
         self.assertIn("What HST rate applies to taxable services supplied in Ontario?", page)
+        self.assertIn('"/pdf/"', page)
+        self.assertIn("#page=", page)
+        self.assertIn('"_blank"', page)
         self.assertIn("Why this answer", page)
         self.assertIn("Searching 3 departments…", page)
         self.assertIn("Running locally · no internet", page)
@@ -128,6 +133,45 @@ class DemoServerTests(unittest.TestCase):
         consult.assert_not_called()
         self.assertEqual(status, 400)
         self.assertIn("error", json.loads(raw.decode("utf-8")))
+
+    def test_pdf_route_serves_corpus_files_and_rejects_escape(self):
+        hr = (ui.ROOT / "knowledge_test" / "hr" / "HR_Department.pdf").read_bytes()
+        status, content_type, body = self.request("GET", "/pdf/hr/HR_Department.pdf")
+        self.assertEqual(status, 200)
+        self.assertIn("application/pdf", content_type)
+        self.assertEqual(body, hr)
+        self.assertTrue(body.startswith(b"%PDF"))
+
+        status, content_type, body = self.request("GET", "/pdf/HR_Department.pdf")
+        self.assertEqual(status, 200)
+        self.assertIn("application/pdf", content_type)
+        self.assertEqual(body, hr)
+
+        secret = b"%PDF-1.4 this file is outside knowledge_test"
+        with TemporaryDirectory() as tmp:
+            outside = Path(tmp) / "outside.pdf"
+            outside.write_bytes(secret)
+            link = ui.policy_rag.CORPUS_DIR / "_outside.pdf"
+            link.symlink_to(outside)
+            try:
+                status, _, body = self.request("GET", "/pdf/_outside.pdf")
+            finally:
+                link.unlink()
+        self.assertEqual(status, 404)
+        self.assertNotIn(secret, body)
+
+        outside_source = (ui.ROOT / "ui.py").read_bytes()
+        for path in (
+            "/pdf/../ui.py",
+            "/pdf/hr/../../ui.py",
+            "/pdf/%2e%2e/ui.py",
+            "/pdf/%2e%2e/%2e%2e/ui.py",
+            "/pdf/hr%2F..%2F..%2Fui.py",
+        ):
+            status, _, body = self.request("GET", path)
+            self.assertEqual(status, 404, path)
+            self.assertNotEqual(body, outside_source)
+            self.assertNotIn(b"def corpus_file", body)
 
 
 if __name__ == "__main__":

@@ -188,7 +188,7 @@
     box-shadow: inset 2px 0 0 var(--accent);
   }
 
-  .role:focus-visible, .chip:focus-visible, .ask:focus-visible, .theme button:focus-visible, textarea:focus-visible {
+  .role:focus-visible, .chip:focus-visible, .ask:focus-visible, .theme button:focus-visible, textarea:focus-visible, a.cite:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
@@ -354,15 +354,22 @@
     margin-top: 16px;
   }
 
-  .cite {
+  a.cite {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     padding: 5px 6px 5px 12px;
     border-radius: 999px;
     background: var(--accent-soft);
+    color: inherit;
     font-size: 13px;
     font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  a.cite:hover {
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .cite-page {
@@ -719,8 +726,11 @@
       const key = file + "\n" + page;
       if (seen.has(key)) return;
       seen.add(key);
-      const chip = document.createElement("span");
+      const chip = document.createElement("a");
       chip.className = "cite";
+      chip.href = "/pdf/" + encodeURIComponent(file) + "#page=" + encodeURIComponent(String(page));
+      chip.target = "_blank";
+      chip.rel = "noopener noreferrer";
       const fileEl = document.createElement("span");
       fileEl.className = "cite-file";
       fileEl.textContent = file;
