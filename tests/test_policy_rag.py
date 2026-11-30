@@ -172,6 +172,71 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNone(result["trail"]["rule"])
         self.assertNotIn("can't access", result["answer"])
 
+    def test_client_matter_is_legal_and_hidden_from_hr(self):
+        question = "What is the fixed fee on matter NS-2026-0142?"
+        marker = "NS-2026-0142"
+
+        class Reranker:
+            def predict(self, pairs, batch_size=8):
+                return [4.0 if marker in passage else -2.0 for _question, passage in pairs]
+
+        def fake(endpoint, payload):
+            self.endpoints.append(endpoint)
+            if endpoint == "embed":
+                text = payload["input"]
+                vector = [1.0, 0.0] if text == question or marker in text else [0.0, 1.0]
+                return {"embeddings": [vector]}
+            if endpoint == "chat":
+                self.chat_payloads.append(payload)
+                user = payload["messages"][1]["content"]
+                evidence_id = "E1"
+                for line in user.splitlines():
+                    if line.startswith("[E") and marker in line:
+                        evidence_id = line.split("]", 1)[0][1:]
+                        break
+                body = json.dumps(
+                    {
+                        "answer": "The fixed fee is CAD 180,000.",
+                        "evidence_ids": [evidence_id],
+                    }
+                )
+                return {"message": {"content": body}}
+            raise AssertionError(endpoint)
+
+        def ask(role):
+            self.endpoints.clear()
+            self.chat_payloads.clear()
+            with (
+                redirect_stdout(io.StringIO()),
+                patch("engine.ollama_request", side_effect=fake),
+                patch("engine.load_reranker", return_value=Reranker()),
+            ):
+                return policy_rag.consult(question, role)
+
+        refused = ask("hr_partner")
+        self.assertEqual(refused["stage"], "refused")
+        self.assertNotIn("chat", self.endpoints)
+        self.assertIn("embed", self.endpoints)
+        self.assertIn("LEG-01", refused["answer"])
+        self.assertIn("hr_partner", refused["answer"])
+        self.assertIn("can't access", refused["answer"])
+        self.assertEqual(refused["citations"], [])
+        self.assertEqual(refused["trail"]["departments"], ["legal"])
+
+        allowed = ask("legal_counsel")
+        self.assertEqual(len(self.chat_payloads), 1)
+        self.assertIn("chat", self.endpoints)
+        self.assertIn("CAD 180,000", allowed["answer"])
+        cited = [
+            citation
+            for citation in allowed["citations"]
+            if citation.get("source_file") == "Client_Harbour_and_Pine.pdf"
+            and citation.get("page_number") == 1
+        ]
+        self.assertTrue(cited)
+        self.assertEqual(allowed["stage"], "answered")
+        self.assertIn("legal", allowed["trail"]["departments"])
+
 
 if __name__ == "__main__":
     unittest.main()
