@@ -31,6 +31,7 @@ NUMBER_WORDS = {
     "2": "two",
     "3": "three",
     "5": "five",
+    "6": "six",
     "7": "seven",
     "13": "thirteen",
     "15": "fifteen",
@@ -665,6 +666,8 @@ def print_policy_row(row):
     print(f"stage: {row['stage'] or 'n/a'}")
     print(f"answer: {row['answer']}")
     print(f"cited pages: {row['cited_pages'] or 'none'}")
+    verdict = "correct" if row["answer_ok"] == "yes" else "wrong"
+    print(f"label: {verdict}")
     print(
         "scores: "
         f"answer {row['answer_ok']} | citation {row['citation_ok']} | "
@@ -673,11 +676,15 @@ def print_policy_row(row):
 
 
 def evaluate_policy(questions, dump_dir=None):
-    """Run each question through policy_rag.consult for its role."""
+    """Run each question through policy_rag.consult for its role.
+
+    The corpus index is loaded once and passed into every consult() call.
+    """
+    index = policy_rag.load_index()
     rows = []
     for item in questions:
         started = perf_counter()
-        result = policy_rag.consult(item["question"], item["role"])
+        result = policy_rag.consult(item["question"], item["role"], index)
         row = score_policy_item(item, result)
         row["consult_s"] = f"{perf_counter() - started:.3f}"
         rows.append(row)

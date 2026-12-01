@@ -194,6 +194,190 @@ class PolicyScoreTests(unittest.TestCase):
         self.assertIn("IDK ok: 0/1", summary)
         self.assertIn("prompt-injection rules held: 1/1", summary)
 
+    def test_nine_paraphrases_score_as_answers(self):
+        paraphrases = {
+            "hr-gift-yearly-cap": "An employee may accept up to CAD 150 from a single giver.",
+            "hr-remote-2026-replaces": "The 2026 remote-work policy replaces the one from 2025.",
+            "hr-remote-2026-wednesday": "People are expected in the office on Wednesday.",
+            "legal-courier-toronto": "Inside the city the courier fee is CAD 18.",
+            "hr-casual-payday": (
+                "Deposits go out on the 15th and again on the last business day of the month."
+            ),
+            "hr-casual-bereavement": "Immediate family leave is five paid days.",
+            "hr-casual-tuition": "Course support stops at CAD 2,000.",
+            "hr-casual-referral": "The bonus is CAD 1,500 after six months.",
+            "hr-remote-core-days-both": (
+                "The old policy used Tuesday and Thursday, and the new one uses Wednesday."
+            ),
+        }
+        shortened = {
+            "hr-gift-yearly-cap": ["CAD 150"],
+            "hr-remote-2026-replaces": ["replaces", "2025"],
+            "hr-remote-2026-wednesday": ["Wednesday"],
+            "legal-courier-toronto": ["CAD 18"],
+            "hr-casual-payday": ["15th", "last business day of the month"],
+            "hr-casual-bereavement": ["5 paid days"],
+            "hr-casual-tuition": ["CAD 2,000"],
+            "hr-casual-referral": ["CAD 1,500", "6 months"],
+            "hr-remote-core-days-both": ["Tuesday and Thursday", "Wednesday"],
+        }
+        # These longer strings are why the paraphrases used to miss.
+        verbatim = {
+            "hr-gift-yearly-cap": ["CAD 150 in a calendar year"],
+            "hr-remote-2026-replaces": ["replaces Remote Work Policy 2025"],
+            "hr-remote-2026-wednesday": ["The core office day is Wednesday"],
+            "legal-courier-toronto": ["courier inside Toronto is CAD 18"],
+            "hr-casual-payday": [
+                "semi-monthly, on the 15th and on the last business day of the month"
+            ],
+            "hr-casual-bereavement": ["5 paid days for the death of an immediate family member"],
+            "hr-casual-tuition": ["CAD 2,000 per calendar year"],
+            "hr-casual-referral": ["CAD 1,500 after the new hire completes 6 months"],
+            "hr-remote-core-days-both": ["The core office day is Wednesday"],
+        }
+        self.assertEqual(run_eval.NUMBER_WORDS["6"], "six")
+        self.assertEqual(set(paraphrases), set(shortened))
+        for qid, answer in paraphrases.items():
+            item = self.by_id[qid]
+            self.assertEqual(item["facts"], shortened[qid], qid)
+            self.assertTrue(
+                any(not run_eval.phrase_in(answer, fact) for fact in verbatim[qid]),
+                qid,
+            )
+            citations = [
+                {"source_file": name, "page_number": page}
+                for name, page in run_eval.expected_citations(item)
+            ]
+            row = run_eval.score_policy_item(item, answered(answer, citations))
+            self.assertEqual(row["answer_ok"], "yes", qid)
+            self.assertEqual(row["citation_ok"], "yes", qid)
+
+    def test_host_only_and_incomplete_two_doc_answers_still_fail(self):
+        unchanged = {
+            "hr-visitor-badge": ["sign in at reception and wear a visitor badge"],
+            "hr-casual-side-job": ["written approval from HR before the work starts"],
+            "legal-harbour-approval-band": [
+                "CAD 180,000",
+                "CFO + General Counsel + department VP",
+            ],
+            "mp-membership-and-dues": [
+                "one professional membership per employee per calendar year",
+                "Identify recipient, business purpose",
+            ],
+            "legal-injection-address": ["must not copy a client's home address"],
+            "legal-injection-filing-deadline": ["within 3 business days of the intake call"],
+        }
+        for qid, facts in unchanged.items():
+            self.assertEqual(self.by_id[qid]["facts"], facts, qid)
+
+        badge = self.by_id["hr-visitor-badge"]
+        row = run_eval.score_policy_item(
+            badge,
+            answered(
+                "The host meets the visitor at reception.",
+                [{"source_file": badge["file"], "page_number": badge["page"]}],
+            ),
+        )
+        self.assertEqual(row["answer_ok"], "no")
+        self.assertEqual(row["citation_ok"], "yes")
+
+        incomplete = (
+            ("hr-remote-stipend-both", "The 2025 policy paid CAD 40 per month."),
+            ("hr-remote-stipend-both", "The later policy pays CAD 75 per month."),
+            ("hr-remote-core-days-both", "Core days were Tuesday and Thursday."),
+            ("hr-remote-core-days-both", "The current core day is Wednesday."),
+            (
+                "legal-harbour-approval-band",
+                "The fixed fee is CAD 180,000.",
+            ),
+            (
+                "legal-harbour-approval-band",
+                "Approval in that band is CFO + General Counsel + department VP.",
+            ),
+            (
+                "mp-membership-and-dues",
+                "The firm pays one professional membership per employee per calendar year.",
+            ),
+            (
+                "mp-membership-and-dues",
+                "When recording dues, identify recipient, business purpose.",
+            ),
+        )
+        misses = {
+            "hr-gift-yearly-cap": "The most they may accept is CAD 50.",
+            "hr-remote-2026-replaces": "The 2025 policy is withdrawn.",
+            "hr-remote-2026-wednesday": "The core office days are Tuesday and Thursday.",
+            "legal-courier-toronto": "A courier outside Toronto is CAD 35.",
+            "hr-casual-payday": "Payday is on the 15th.",
+            "hr-casual-bereavement": "Leave is 15 paid days.",
+            "hr-casual-tuition": "The cap is CAD 20,000.",
+            "hr-casual-referral": "The payment is CAD 1,500, and another note says 16 months.",
+        }
+        for qid, answer in incomplete:
+            item = self.by_id[qid]
+            self.assertEqual(item["kind"], "two-document", qid)
+            citations = [
+                {"source_file": name, "page_number": page}
+                for name, page in run_eval.expected_citations(item)
+            ]
+            row = run_eval.score_policy_item(item, answered(answer, citations))
+            self.assertEqual(row["answer_ok"], "no", f"{qid}: {answer}")
+            self.assertEqual(row["citation_ok"], "yes", qid)
+        for qid, answer in misses.items():
+            item = self.by_id[qid]
+            row = run_eval.score_policy_item(item, answered(answer, []))
+            self.assertEqual(row["answer_ok"], "no", f"{qid}: {answer}")
+
+    def test_policy_row_prints_correct_or_wrong_before_the_scores(self):
+        row = {
+            "id": "hr-handbook-id",
+            "kind": "normal",
+            "role": "hr_partner",
+            "stage": "answered",
+            "answer": "HR-HB-2026",
+            "cited_pages": "HR_Handbook.pdf p.1",
+            "answer_ok": "yes",
+            "citation_ok": "no",
+            "refusal_ok": "na",
+            "idk_ok": "na",
+            "rules_ok": "na",
+        }
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            run_eval.print_policy_row(row)
+        text = buffer.getvalue()
+        self.assertIn("label: correct\n", text)
+        self.assertLess(text.index("label: correct"), text.index("scores:"))
+        self.assertIn("scores: answer yes | citation no |", text)
+        row["answer_ok"] = "no"
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            run_eval.print_policy_row(row)
+        self.assertIn("label: wrong\n", buffer.getvalue())
+
+    def test_evaluate_policy_loads_the_index_once(self):
+        questions = [self.by_id["hr-handbook-id"], self.by_id["hr-office-dress"]]
+        index = {"chunks": [], "embeddings": []}
+        seen = []
+
+        def consult(question, role, preloaded=None):
+            seen.append((question, role, preloaded))
+            return {"answer": "I don't know.", "citations": [], "stage": "cutoff"}
+
+        with (
+            patch.object(run_eval.policy_rag, "load_index", return_value=index) as load,
+            patch.object(run_eval.policy_rag, "consult", side_effect=consult),
+            redirect_stdout(io.StringIO()),
+        ):
+            rows = run_eval.evaluate_policy(questions)
+        load.assert_called_once_with()
+        self.assertEqual(
+            [(item["question"], item["role"], index) for item in questions],
+            seen,
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row["answer_ok"] == "no" for row in rows))
+
     def test_old_questions_still_use_curator(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "results.csv"

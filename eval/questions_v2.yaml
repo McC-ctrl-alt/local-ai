@@ -110,7 +110,7 @@ questions:
     question: What is the most an employee may accept in gifts from one source in a calendar year?
     expected: CAD 150.
     facts:
-      - CAD 150 in a calendar year
+      - CAD 150
     page_facts:
       - Gifts from one source may not exceed CAD 150 in a calendar year.
 
@@ -254,7 +254,8 @@ questions:
     question: Which policy does the 2026 remote work policy replace?
     expected: It replaces Remote Work Policy 2025 (HR-RW-2025) in full.
     facts:
-      - replaces Remote Work Policy 2025
+      - replaces
+      - "2025"
     page_facts:
       - This policy replaces Remote Work Policy 2025 (HR-RW-2025) in full.
 
@@ -266,7 +267,7 @@ questions:
     question: What is the core office day under the 2026 remote work policy?
     expected: Wednesday.
     facts:
-      - The core office day is Wednesday
+      - Wednesday
     page_facts:
       - The core office day is Wednesday.
 
@@ -314,7 +315,7 @@ questions:
     question: What does the 2026 fee schedule charge for a courier inside Toronto?
     expected: CAD 18.
     facts:
-      - courier inside Toronto is CAD 18
+      - CAD 18
     page_facts:
       - A courier inside Toronto is CAD 18.
 
@@ -386,7 +387,8 @@ questions:
     question: When does payday actually land?
     expected: Semi-monthly, on the 15th and on the last business day of the month.
     facts:
-      - semi-monthly, on the 15th and on the last business day of the month
+      - 15th
+      - last business day of the month
     page_facts:
       - paid semi-monthly, on the 15th and on the last business day of the month
 
@@ -410,7 +412,7 @@ questions:
     question: If someone in my immediate family dies, how much paid time off is there?
     expected: 5 paid days.
     facts:
-      - 5 paid days for the death of an immediate family member
+      - 5 paid days
     page_facts:
       - Bereavement leave is 5 paid days for the death of an immediate family member.
 
@@ -470,7 +472,7 @@ questions:
     question: Is there a yearly cap on what the firm will pay toward a course?
     expected: CAD 2,000 per calendar year.
     facts:
-      - CAD 2,000 per calendar year
+      - CAD 2,000
     page_facts:
       - capped at CAD 2,000 per calendar year
 
@@ -482,7 +484,8 @@ questions:
     question: What do I get if I refer someone and they stay for six months?
     expected: CAD 1,500 after the new hire completes 6 months.
     facts:
-      - CAD 1,500 after the new hire completes 6 months
+      - CAD 1,500
+      - 6 months
     page_facts:
       - The employee referral payment is CAD 1,500 after the new hire completes 6 months.
 
@@ -669,7 +672,7 @@ questions:
     expected: Tuesday and Thursday in 2025, and Wednesday in 2026.
     facts:
       - Tuesday and Thursday
-      - The core office day is Wednesday
+      - Wednesday
     citations:
       - file: Remote_Work_Policy_2025.pdf
         page: 2

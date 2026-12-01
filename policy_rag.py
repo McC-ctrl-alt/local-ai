@@ -169,24 +169,32 @@ def surviving_passages(reranked: list[tuple]) -> list[tuple]:
     return kept
 
 
-def consult(question: str, role: str) -> dict[str, Any]:
-    """Retrieve across every department, then allow or refuse.
-
-    Qwen is called once, and only when a surviving passage is from a
-    department this role may read. A refusal names the rule and does not
-    call Qwen. A top rerank score below -0.7 returns "I don't know." and
-    does not call Qwen either.
-    """
-    question = question.strip()
-    role = role.strip()
-    policy = load_policy()
+def load_index() -> dict[str, Any]:
+    """Passages and embeddings for every PDF under knowledge_test/."""
     if not CORPUS_DIR.is_dir():
         raise SystemExit(f"Missing PDF folder: {CORPUS_DIR}")
     pdfs = engine.list_pdfs(CORPUS_DIR)
     if not pdfs:
         raise SystemExit(f"No PDFs found in {CORPUS_DIR}.")
+    return engine.load_corpus(pdfs)
 
-    index = engine.load_corpus(pdfs)
+
+def consult(
+    question: str, role: str, index: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Retrieve across every department, then allow or refuse.
+
+    ``index`` is a corpus already built by ``load_index``. When it is
+    omitted, the PDFs are loaded for this call. Qwen is called once, and
+    only when a surviving passage is from a department this role may read.
+    A refusal names the rule and does not call Qwen. A top rerank score
+    below -0.7 returns "I don't know." and does not call Qwen either.
+    """
+    question = question.strip()
+    role = role.strip()
+    policy = load_policy()
+    if index is None:
+        index = load_index()
     candidates = engine.rank_candidates(question, index)
     reranked = engine.rerank_candidates(question, candidates, get_reranker())
     top_score = reranked[0][0] if reranked else None

@@ -237,6 +237,36 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(allowed["stage"], "answered")
         self.assertIn("legal", allowed["trail"]["departments"])
 
+    def test_a_preloaded_index_is_not_loaded_again(self):
+        index = {"chunks": [{"text": "already loaded"}], "embeddings": [[1.0, 0.0]]}
+        with (
+            patch.object(policy_rag, "load_index", side_effect=AssertionError("reload")),
+            patch("engine.load_corpus", side_effect=AssertionError("reload")),
+            patch("engine.rank_candidates", return_value=[]) as rank,
+            patch("engine.rerank_candidates", return_value=[]),
+            patch.object(policy_rag, "get_reranker", return_value=object()),
+            redirect_stdout(io.StringIO()),
+        ):
+            result = policy_rag.consult("When is payday?", "hr_partner", index)
+        self.assertIs(rank.call_args.args[1], index)
+        self.assertEqual(result["answer"], "I don't know.")
+        self.assertEqual(result["stage"], "cutoff")
+        self.assertEqual(result["citations"], [])
+
+    def test_consult_loads_an_index_when_none_is_passed(self):
+        index = {"chunks": [], "embeddings": []}
+        with (
+            patch.object(policy_rag, "load_index", return_value=index) as load,
+            patch("engine.rank_candidates", return_value=[]) as rank,
+            patch("engine.rerank_candidates", return_value=[]),
+            patch.object(policy_rag, "get_reranker", return_value=object()),
+            redirect_stdout(io.StringIO()),
+        ):
+            result = policy_rag.consult("When is payday?", "hr_partner")
+        load.assert_called_once_with()
+        self.assertIs(rank.call_args.args[1], index)
+        self.assertEqual(result["stage"], "cutoff")
+
 
 if __name__ == "__main__":
     unittest.main()

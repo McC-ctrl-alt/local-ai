@@ -74,6 +74,15 @@ class CorpusBuildTests(unittest.TestCase):
     def test_checked_in_bytes_match_the_builder(self):
         for name, (department, blob) in self.docs.items():
             path = CORPUS / department / name
+            if name == "Scanned_Mileage_Log.pdf":
+                # JPEG bytes differ across machines. The text layer does not.
+                pages = pdf_text(path.read_bytes())
+                self.assertEqual(len(pages), 1, name)
+                self.assertEqual(pages[0], SCAN_INDEX_LINE)
+                self.assertNotIn("68", pages[0])
+                self.assertNotIn("cents", pages[0].casefold())
+                self.assertNotIn("kilometre", pages[0].casefold())
+                continue
             self.assertEqual(path.read_bytes(), blob, name)
 
     def test_shapes(self):
