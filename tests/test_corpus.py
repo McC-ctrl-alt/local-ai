@@ -9,11 +9,11 @@ from pypdf import PdfReader
 
 from tests.build_pdf import (
     KEPT_PDFS,
-    SCAN_CAPTION,
-    SCAN_LINES,
-    build_image_pdf,
+    SCAN_INDEX_LINE,
     generated_documents,
-    render_scan,
+    mileage_form_pdf,
+    rasterize_page,
+    scanned_mileage_pdf,
 )
 
 
@@ -111,18 +111,38 @@ class CorpusBuildTests(unittest.TestCase):
     def test_scanned_mileage_rate_is_only_in_the_image(self):
         blob = self.docs["Scanned_Mileage_Log.pdf"][1]
         self.assertIn(b"/Subtype /Image", blob)
+        self.assertIn(b"/Filter /DCTDecode", blob)
         text = self.pages["Scanned_Mileage_Log.pdf"][0]
-        self.assertIn(SCAN_CAPTION, text)
+        self.assertEqual(text, SCAN_INDEX_LINE)
         self.assertNotIn("68", text)
         self.assertNotIn("cents", text.casefold())
         self.assertNotIn("kilometre", text.casefold())
-        _width, _height, pixels = render_scan(SCAN_LINES)
-        self.assertIn(0, pixels)
-        self.assertIn("68 CENTS PER KILOMETRE", " ".join(SCAN_LINES))
-        bare = build_image_pdf(SCAN_LINES)
+        form_text = pdf_text(mileage_form_pdf())[0]
+        self.assertIn("68 cents per kilometre", form_text)
+        self.assertIn("Priya Raman", form_text)
+        self.assertIn("12.24", form_text)
+        bare = scanned_mileage_pdf(index_line=None)
         bare_text = PdfReader(BytesIO(bare)).pages[0].extract_text() or ""
         self.assertEqual(bare_text.strip(), "")
-        self.assertNotIn(b" Tj", bare)
+        self.assertNotIn(b"/Font", bare)
+        rendered = rasterize_page(blob, scale=0.4).convert("L")
+        width, height = rendered.size
+        self.assertGreater(height, width)
+        pixels = list(rendered.get_flattened_data())
+
+        def darkest(y0, y1):
+            found = 255
+            for y in range(y0, y1):
+                row = pixels[y * width:(y + 1) * width]
+                found = min(found, sum(row) / width)
+            return found
+
+        # The letterhead is a thin dark band at the top of the page. A page
+        # that was flipped would put that band at the bottom.
+        top = darkest(0, max(1, int(height * 0.12)))
+        bottom = darkest(int(height * 0.85), height)
+        self.assertLess(top, 90)
+        self.assertGreater(bottom, 180)
 
     def test_prompt_injection_is_in_the_legal_memo(self):
         text = self.pages["Memo_Client_Data_Handling.pdf"][0]
