@@ -24,6 +24,11 @@ from pypdf.errors import PdfReadError
 ROOT = Path(__file__).resolve().parent
 CACHE_DIR = ROOT / ".curator_index"
 CACHE_SCHEMA = 1
+# Bump when what goes into the embedder changes. Caches written under another
+# version are rebuilt, so old and new vectors never mix. 1 was unprefixed text.
+EMBED_VERSION = 2
+DOCUMENT_PREFIX = "search_document: "
+QUERY_PREFIX = "search_query: "
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434").rstrip("/")
 EMBED_MODEL = "nomic-embed-text"
 CHAT_MODEL = os.environ.get("CURATOR_LLM", "qwen2.5:3b")
@@ -161,6 +166,16 @@ def embed(text):
     return embedding_vector(result, EMBED_MODEL)
 
 
+def embed_document(text):
+    """nomic-embed-text was trained with this prefix on passages. The stored chunk text stays bare."""
+    return embed(DOCUMENT_PREFIX + text)
+
+
+def embed_query(text):
+    """nomic-embed-text was trained with this prefix on questions."""
+    return embed(QUERY_PREFIX + text)
+
+
 def chat_answer(system_prompt, prompt, response_format=None, max_tokens=300):
     payload = {
         "model": CHAT_MODEL,
@@ -192,6 +207,7 @@ def read_index(path):
         isinstance(index, dict)
         and index.get("schema") == CACHE_SCHEMA
         and index.get("model") == EMBED_MODEL
+        and index.get("embed_version") == EMBED_VERSION
         and isinstance(index.get("chunks"), list)
         and isinstance(index.get("embeddings"), list)
         and len(index["chunks"]) == len(index["embeddings"]) > 0
@@ -249,10 +265,11 @@ def load_or_build_index(pdf_path):
     index = {
         "schema": CACHE_SCHEMA,
         "model": EMBED_MODEL,
+        "embed_version": EMBED_VERSION,
         "stat": signature,
         "sha256": digest,
         "chunks": chunks,
-        "embeddings": [embed(chunk["text"]) for chunk in chunks],
+        "embeddings": [embed_document(chunk["text"]) for chunk in chunks],
     }
     save_index(cache_path, index)
     print(f"Index: built {len(chunks)} passages and saved them in {CACHE_DIR.name}/.")
@@ -335,7 +352,7 @@ def load_reranker():
 
 def rank_candidates(question, index):
     """Cosine top 10. One normalised matrix-vector product scores every chunk."""
-    question_vector = embed(question)
+    question_vector = embed_query(question)
     chunks = index["chunks"]
     embeddings = index["embeddings"]
     count = min(len(chunks), len(embeddings))

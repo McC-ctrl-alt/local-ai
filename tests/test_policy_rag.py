@@ -75,7 +75,7 @@ class PolicyTests(unittest.TestCase):
         self.endpoints.append(endpoint)
         if endpoint == "embed":
             text = payload["input"]
-            vector = [1.0, 0.0] if text == QUESTION or "Week 1" in text else [0.0, 1.0]
+            vector = [1.0, 0.0] if text == "search_query: " + QUESTION or "Week 1" in text else [0.0, 1.0]
             return {"embeddings": [vector]}
         if endpoint == "chat":
             self.chat_payloads.append(payload)
