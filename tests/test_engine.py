@@ -125,7 +125,7 @@ class RankingTests(unittest.TestCase):
             ranked = engine.rank_candidates("what is sentence 11", self.index)
             reranked = engine.rerank_candidates("what is sentence 11", ranked, reranker)
 
-        embed.assert_called_once_with("what is sentence 11")
+        embed.assert_called_once_with("search_query: what is sentence 11")
         self.assertEqual(len(ranked), 10)
         self.assertEqual(len(reranked), 10)
         self.assertEqual(len(reranker.pairs), 10)
@@ -454,6 +454,64 @@ class AnswerCallTests(unittest.TestCase):
         self.assertEqual(payload["format"], {"type": "object"})
 
 
+class EmbedPrefixTests(unittest.TestCase):
+    def test_documents_and_questions_get_the_nomic_prefixes(self):
+        with patch("engine.ollama_request", return_value={"embeddings": [[1.0]]}) as request:
+            engine.embed_document("The stipend is 750 dollars.")
+            engine.embed_query("What is the stipend?")
+        inputs = [call.args[1]["input"] for call in request.call_args_list]
+        self.assertEqual(
+            inputs,
+            [
+                "search_document: The stipend is 750 dollars.",
+                "search_query: What is the stipend?",
+            ],
+        )
+
+    def test_stored_chunk_text_has_no_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "note.pdf"
+            path.write_bytes(build_pdf([["The stipend is 750 dollars."]]))
+            with (
+                redirect_stdout(io.StringIO()),
+                patch("engine.CACHE_DIR", root / "cache"),
+                patch("engine.embed", return_value=[1.0, 0.0]) as embed,
+            ):
+                index = engine.load_or_build_index(path)
+        self.assertEqual(index["chunks"][0]["text"], "The stipend is 750 dollars")
+        embed.assert_called_once_with("search_document: The stipend is 750 dollars")
+
+    def test_cache_from_an_older_embed_version_is_rebuilt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "note.pdf"
+            path.write_bytes(build_pdf([["The stipend is 750 dollars."]]))
+            with (
+                redirect_stdout(io.StringIO()),
+                patch("engine.CACHE_DIR", root / "cache"),
+                patch("engine.embed", return_value=[1.0, 0.0]) as embed,
+            ):
+                engine.load_or_build_index(path)
+                self.assertEqual(embed.call_count, 1)
+                engine.load_or_build_index(path)
+                self.assertEqual(embed.call_count, 1)
+
+                cache_file = next((root / "cache").glob("*.json"))
+                saved = json.loads(cache_file.read_text(encoding="utf-8"))
+                self.assertEqual(saved["embed_version"], engine.EMBED_VERSION)
+
+                del saved["embed_version"]
+                cache_file.write_text(json.dumps(saved), encoding="utf-8")
+                engine.load_or_build_index(path)
+                self.assertEqual(embed.call_count, 2)
+
+                saved["embed_version"] = engine.EMBED_VERSION - 1
+                cache_file.write_text(json.dumps(saved), encoding="utf-8")
+                engine.load_or_build_index(path)
+                self.assertEqual(embed.call_count, 3)
+
+
 class CorpusLayoutTests(unittest.TestCase):
     def test_northstar_pdfs_live_in_department_folders(self):
         folder = Path(__file__).resolve().parents[1] / "knowledge_test"
@@ -491,6 +549,9 @@ class CorpusLayoutTests(unittest.TestCase):
                 self.assertEqual(embed.call_count, built)
                 self.assertEqual(again["chunks"][0]["department"], "hr")
                 self.assertIn("750", again["chunks"][0]["text"])
+
+                for call in embed.call_args_list:
+                    self.assertTrue(call.args[0].startswith("search_document: "))
 
                 path.write_bytes(build_pdf([["The stipend is 800 dollars."]]))
                 later = path.stat().st_mtime_ns + 10_000_000_000
