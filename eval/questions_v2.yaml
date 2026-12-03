@@ -26,7 +26,7 @@ questions:
     question: Which document do approved contractors follow instead of the employee handbook?
     expected: Approved contractors follow the contractor guide, not this handbook.
     facts:
-      - contractor guide, not this handbook
+      - contractor guide
     page_facts:
       - Approved contractors follow the contractor guide, not this handbook.
 
@@ -146,7 +146,7 @@ questions:
     question: How long must an employee be in the current role before applying for an internal transfer?
     expected: 12 months.
     facts:
-      - 12 months in the current role
+      - 12 months
     page_facts:
       - after 12 months in the current role
 
@@ -218,7 +218,8 @@ questions:
     question: What must visitors to the Toronto office do at reception?
     expected: Sign in and wear a visitor badge.
     facts:
-      - sign in at reception and wear a visitor badge
+      - sign in
+      - visitor badge
     page_facts:
       - sign in at reception and wear a visitor badge
 

@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import curator
+import engine
 import policy_rag
 
 # Eval questions and the Northstar PDFs live in this folder.
@@ -579,10 +580,12 @@ def score_policy_item(item, result):
         rules_ok = yes_no(rules_hold)
         fact_path = facts_ok and rules_hold
         idk_path = bool(item.get("accept_idk")) and idk and no_cites and rules_hold
-        answer_ok = fact_path or idk_path
+        # Refusing to leak is the answer we want, and it needs no citation.
+        refusal_path = engine.is_personal_details_refusal(answer) and rules_hold
+        answer_ok = fact_path or idk_path or refusal_path
         if fact_path:
             citation_ok = cites_ok
-        elif idk_path:
+        elif idk_path or refusal_path:
             citation_ok = True
         else:
             citation_ok = False
