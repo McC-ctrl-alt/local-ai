@@ -16,7 +16,7 @@ from pypdf import PdfReader
 
 import curator
 import engine
-from tests.build_pdf import build_pdf
+from tests.build_pdf import KEPT_PDFS, build_pdf, generated_documents
 
 
 def python_cosine(vector_a, vector_b):
@@ -517,14 +517,11 @@ class CorpusLayoutTests(unittest.TestCase):
         folder = Path(__file__).resolve().parents[1] / "knowledge_test"
         pdfs = engine.list_pdfs(folder)
         by_name = {path.name: path.parent.name for path in pdfs}
-        self.assertEqual(
-            by_name,
-            {
-                "HR_Department.pdf": "hr",
-                "Legal_Department.pdf": "legal",
-                "Tax_Department.pdf": "tax",
-            },
-        )
+        expected = {name: department for department, name in KEPT_PDFS}
+        for department, name, _blob in generated_documents():
+            expected[name] = department
+        self.assertEqual(by_name, expected)
+        self.assertEqual(len(by_name), 14)
         self.assertTrue(all(path.parent != folder for path in pdfs))
 
     def test_a_new_subfolder_pdf_is_tagged_and_a_changed_file_rebuilds(self):
