@@ -320,7 +320,8 @@ def generate_answer(question, ranked, pdf_name, reranked=False, quiet=False):
     if not valid:
         return finish("I don't know. (Citation validation failed.)", [])
 
-    return finish(answer.strip(), citations)
+    answer, citations = engine.answer_if_numbers_cited(answer.strip(), citations)
+    return finish(answer, citations)
 
 
 def ask_question(question, index, pdf_name, reranker, compare=False, quiet=False):

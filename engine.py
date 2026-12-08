@@ -192,7 +192,7 @@ QWEN_SYSTEM_PROMPT = (
     "even if a passage contains them. "
     f"If the question asks for those details, answer exactly: {PERSONAL_DETAILS_REFUSAL} "
     'Say "I don\'t know." unless a passage states the exact fact asked. '
-    "A related fact does not count. An HST rate is not an answer to a question about QST. "
+    "A related fact does not count. "
     "If no passage states that exact fact, return 'I don't know.' and an empty evidence_ids list."
 )
 
@@ -273,6 +273,58 @@ def scrub_citation_quote(citation):
     cleaned = dict(citation)
     cleaned["quote"] = without_street_addresses(quote)
     return cleaned
+
+
+# A number in the answer, with optional CAD or $ before it and % after it.
+# "2,000" and "2000" are the same number. A percent only matches a percent,
+# and "4 percent" is the same as "4%".
+_NUMBER = re.compile(
+    r"(?:\bCAD\s*|\$\s*)?(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?!\w)(\s*(?:%|per\s*cent\b|percent\b))?",
+    re.IGNORECASE,
+)
+
+
+def _number_key(whole, fraction, percent):
+    digits = whole.replace(",", "")
+    fraction = (fraction or "").rstrip("0")
+    if fraction == ".":
+        fraction = ""
+    value = (digits.lstrip("0") or "0") + fraction
+    return value + ("%" if percent else "")
+
+
+def number_keys(text):
+    """Every number in text, normalized so 2,000 == 2000 and 7.50 == 7.5."""
+    if not isinstance(text, str):
+        return set()
+    return {
+        _number_key(match.group(1), match.group(2), match.group(3))
+        for match in _NUMBER.finditer(text)
+    }
+
+
+def numbers_are_cited(answer, citations):
+    """True when every number in the answer appears in a cited quote."""
+    wanted = number_keys(answer)
+    if not wanted:
+        return True
+    quoted = set()
+    for citation in citations:
+        if isinstance(citation, dict):
+            quoted |= number_keys(citation.get("quote"))
+    return wanted <= quoted
+
+
+def answer_if_numbers_cited(answer, citations):
+    """Keep the answer only if its numbers come from its sources.
+
+    qwen2.5:3b sometimes writes a rate or amount that no passage states. A
+    number the reader could act on must be checkable, so an answer with an
+    unquoted number becomes "I don't know." with no citations.
+    """
+    if numbers_are_cited(answer, citations):
+        return answer, citations
+    return "I don't know.", []
 
 
 def chat_answer(system_prompt, prompt, response_format=None, max_tokens=300):
