@@ -5,8 +5,11 @@ the question, keeps the cosine top 10, reranks those 10, and abstains when
 the top score is below -0.7. Question wording does not choose a folder.
 
 If every passage that survives the cutoff is from a department the role
-cannot read, the answer names that rule and does not call Qwen. Otherwise
-one Qwen call answers from the allowed passages only.
+cannot read, and the best of them is a clear match, the answer names that
+rule and does not call Qwen. If the best forbidden passage is only a weak
+match, the question is most likely about something no document answers, so
+the answer is "I don't know." Otherwise one Qwen call answers from the
+allowed passages only.
 """
 
 import argparse
@@ -24,6 +27,12 @@ ROOT = Path(__file__).resolve().parent
 POLICY_PATH = ROOT / "policy.yaml"
 CORPUS_DIR = ROOT / "knowledge_test"
 _RERANKER = None
+# A refusal says "this answer is in a folder you can't read". Only say that
+# when the cross-encoder is confident the forbidden passage matches: a score
+# of 3.0 is about 95% on its logistic scale. On the 60-question eval every
+# real permission case scored 7.0 or more, and the false refusal on the
+# scanned mileage question (its own tax page has no text) scored 0.61.
+REFUSAL_MIN_SCORE = 3.0
 
 
 def load_policy(path: Path = POLICY_PATH) -> dict[str, Any]:
@@ -211,6 +220,13 @@ def consult(
     allowed = [
         item for item in surviving if item[3].get("department") in allowed_names
     ]
+    if not allowed and surviving[0][0] < REFUSAL_MIN_SCORE:
+        return outcome(
+            "I don't know.",
+            [],
+            trail_for(role, None, [], []),
+            "no-allowed-match",
+        )
     if not allowed:
         blocked_departments = departments_in(surviving)
         rules = [
@@ -250,6 +266,11 @@ def print_result(result: dict[str, Any]) -> None:
     print(f"Answer: {result['answer']}")
     if result["stage"] == "refused":
         print("Answer call skipped.")
+    elif result["stage"] == "no-allowed-match":
+        print(
+            "No passage this role may read matched, and no forbidden passage "
+            f"scored {REFUSAL_MIN_SCORE} or more. Answer call skipped."
+        )
     elif result["stage"] == "cutoff":
         print(
             f"Top rerank score is below {engine.RERANK_ABSTAIN_BELOW}. "

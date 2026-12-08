@@ -172,6 +172,35 @@ class PolicyTests(unittest.TestCase):
         self.assertIsNone(result["trail"]["rule"])
         self.assertNotIn("can't access", result["answer"])
 
+    def test_weak_forbidden_match_is_idk_not_a_refusal(self):
+        # The role's own document was not found (for example a scan with no
+        # text), so only weak passages from other folders survive the cutoff.
+        reranker = ScoreOnWeek(week_score=0.6, other_score=-2.0)
+        result = self.ask("tax_analyst", reranker)
+
+        self.assertNotIn("chat", self.endpoints)
+        self.assertEqual(result["answer"], "I don't know.")
+        self.assertEqual(result["citations"], [])
+        self.assertEqual(result["stage"], "no-allowed-match")
+        self.assertIsNone(result["trail"]["rule"])
+        self.assertNotIn("can't access", result["answer"])
+        self.assertNotIn("HR-01", result["answer"])
+
+    def test_strong_forbidden_match_is_still_refused(self):
+        reranker = ScoreOnWeek(week_score=policy_rag.REFUSAL_MIN_SCORE, other_score=-2.0)
+        result = self.ask("tax_analyst", reranker)
+
+        self.assertNotIn("chat", self.endpoints)
+        self.assertEqual(result["stage"], "refused")
+        self.assertIn("HR-01", result["answer"])
+
+    def test_weak_allowed_match_still_reaches_qwen(self):
+        reranker = ScoreOnWeek(week_score=0.6, other_score=-2.0)
+        result = self.ask("hr_partner", reranker)
+
+        self.assertEqual(len(self.chat_payloads), 1)
+        self.assertEqual(result["stage"], "answered")
+
     def test_client_matter_is_legal_and_hidden_from_hr(self):
         question = "What is the fixed fee on matter NS-2026-0142?"
         marker = "NS-2026-0142"
