@@ -321,6 +321,9 @@ def generate_answer(question, ranked, pdf_name, reranked=False, quiet=False):
         return finish("I don't know. (Citation validation failed.)", [])
 
     answer, citations = engine.answer_if_numbers_cited(answer.strip(), citations)
+    answer, citations = engine.answer_if_terms_cited(
+        question, answer, citations, list(evidence.values())
+    )
     return finish(answer, citations)
 
 

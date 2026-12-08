@@ -204,6 +204,54 @@ class NumberCheckTests(unittest.TestCase):
         )
 
 
+class MissingTermTests(unittest.TestCase):
+    def test_terms_are_acronyms_and_names_not_roles_or_the_firm(self):
+        self.assertEqual(
+            engine.question_terms("What QST rate applies to a service supplied in Quebec?"),
+            ["QST", "Quebec"],
+        )
+        self.assertEqual(
+            engine.question_terms("What is the fixed fee on the Harbour and Pine matter?"),
+            ["Harbour and Pine"],
+        )
+        self.assertEqual(engine.question_terms("What GST/HST rules apply?"), ["GST", "HST"])
+        self.assertEqual(
+            engine.question_terms("How does Northstar HR handle CAD amounts on Friday?"),
+            [],
+        )
+        self.assertEqual(engine.question_terms("Can I take outside work without asking?"), [])
+
+    def test_an_answer_about_a_neighbouring_tax_becomes_idk(self):
+        fake, result = ask(QST, HST, model_json(HST, ["E1"]))
+        assert_one_call(self, fake, QST)
+        self.assertEqual(result["answer"], "I don't know.")
+        self.assertEqual(result["citations"], [])
+
+    def test_a_named_term_in_the_quote_keeps_the_answer(self):
+        fee = "The fixed fee on the Harbour and Pine matter is CAD 180,000."
+        question = "What is the fixed fee on the Harbour and Pine matter?"
+        fake, result = ask(question, fee, model_json(fee, ["E1"]))
+        self.assertEqual(result["answer"], fee)
+
+    def test_an_acronym_matches_its_spelled_out_words(self):
+        quote = [{"quote": "Vendors carry Professional Liability Insurance of CAD 2 million."}]
+        self.assertTrue(engine.terms_are_cited("What PLI must a vendor carry?", quote))
+        self.assertFalse(engine.terms_are_cited("What QST applies?", quote))
+
+    def test_another_excerpt_of_the_cited_page_counts(self):
+        cited = [{"source_file": "A.pdf", "page_number": 2, "quote": "The fee is CAD 10."}]
+        shown = cited + [
+            {"source_file": "A.pdf", "page_number": 2, "quote": "Birchline Members Credit."},
+            {"source_file": "B.pdf", "page_number": 2, "quote": "Harbour and Pine."},
+        ]
+        self.assertTrue(
+            engine.terms_are_cited("What fee does Birchline Members Credit pay?", cited, shown)
+        )
+        self.assertFalse(
+            engine.terms_are_cited("What fee does Harbour and Pine pay?", cited, shown)
+        )
+
+
 class StreetAddressTests(unittest.TestCase):
     def test_detector_matches_street_addresses_only(self):
         hits = [

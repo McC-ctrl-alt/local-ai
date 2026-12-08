@@ -327,6 +327,140 @@ def answer_if_numbers_cited(answer, citations):
     return "I don't know.", []
 
 
+# Words in a question that name something specific: an acronym (QST, PLI,
+# GST/HST) or a capitalized name in the middle of the question (Quebec,
+# Harbour and Pine). If no cited quote mentions one of them, the answer is
+# about something else, so it becomes "I don't know." Role, department,
+# currency, and firm names are left out: they name who is asking, not what.
+_IGNORED_TERMS = frozenset(
+    {
+        "i", "a", "an", "the", "what", "which", "who", "whom", "when", "where",
+        "why", "how", "is", "are", "do", "does", "can", "may", "if", "my", "our",
+        "and", "or", "of", "for", "in", "on", "at", "to",
+        "northstar", "advisory", "group", "hr", "legal", "tax", "cad",
+        "partner", "counsel", "analyst", "managing",
+        "january", "february", "march", "april", "may", "june", "july",
+        "august", "september", "october", "november", "december",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+        "sunday",
+    }
+)
+_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9'\u2019/-]*[.,;:?!)]*")
+_NAME_WORD = re.compile(r"[A-Z][a-z][A-Za-z-]*")
+_JOINERS = frozenset({"and", "of"})
+
+
+def _is_acronym(word):
+    letters = [character for character in word if character.isalpha()]
+    return sum(character.isupper() for character in letters) >= 2 and all(
+        character.isupper() for character in letters
+    )
+
+
+def question_terms(question):
+    """Specific terms a cited quote must mention for the answer to count."""
+    if not isinstance(question, str):
+        return []
+    terms = []
+
+    def add(term):
+        if term and term.casefold() not in _IGNORED_TERMS and term not in terms:
+            terms.append(term)
+
+    run = []
+
+    def close_run():
+        while run and run[-1] in _JOINERS:
+            run.pop()
+        add(" ".join(run))
+        run.clear()
+
+    sentence_start = True
+    for token in _TOKEN.findall(question):
+        word = token.rstrip(".,;:?!)")
+        ends_clause = word != token
+        for suffix in ("'s", "\u2019s"):
+            if word.endswith(suffix):
+                word = word[: -len(suffix)]
+        if _is_acronym(word.rstrip("s") if word.endswith("s") else word):
+            close_run()
+            for part in word.split("/"):
+                add(part[:-1] if part.endswith("s") and part[:-1].isupper() else part)
+        elif not sentence_start and _NAME_WORD.fullmatch(word) and (
+            word.casefold() not in _IGNORED_TERMS
+        ):
+            run.append(word)
+        elif run and word in _JOINERS:
+            run.append(word)
+        else:
+            close_run()
+        if ends_clause:
+            close_run()
+        sentence_start = token[-1:] in ".?!"
+    close_run()
+    return terms
+
+
+def _initials(words):
+    return "".join(word[0] for word in words if word and word[0].isalpha())
+
+
+def term_in_text(term, text):
+    """Case-insensitive match. An acronym also matches its spelled-out words."""
+    flat = " ".join(str(text).casefold().split())
+    if term.casefold() in flat:
+        return True
+    if term.isupper() and len(term) >= 2:
+        words = re.findall(r"[A-Za-z]+", str(text))
+        size = len(term)
+        for start in range(len(words) - size + 1):
+            if _initials(words[start:start + size]).upper() == term:
+                return True
+    return False
+
+
+def _cited_page_quotes(citations, evidence):
+    """Quotes from the cited pages: the cited ones, plus any other excerpt of
+    the same file and page that Qwen was shown. A page often splits into two
+    excerpts, and the name can sit in the one that was not cited."""
+    pages = {
+        (citation.get("source_file") or "", citation.get("page_number"))
+        for citation in citations
+        if isinstance(citation, dict)
+    }
+    quotes = [
+        str(citation.get("quote") or "")
+        for citation in citations
+        if isinstance(citation, dict)
+    ]
+    for item in evidence or []:
+        if (item.get("source_file") or "", item.get("page_number")) in pages:
+            quotes.append(str(item.get("quote") or ""))
+    return " ".join(quotes)
+
+
+def terms_are_cited(question, citations, evidence=None):
+    """True when every specific term in the question is on a cited page."""
+    terms = question_terms(question)
+    if not terms:
+        return True
+    text = _cited_page_quotes(citations, evidence)
+    return all(term_in_text(term, text) for term in terms)
+
+
+def answer_if_terms_cited(question, answer, citations, evidence=None):
+    """Keep the answer only if its sources mention what the question names.
+
+    A question about one tax, client, or product can retrieve passages about
+    a neighbouring one. qwen2.5:3b may answer from those anyway. This check
+    turns that into "I don't know." with no citations. ``evidence`` is the
+    list of excerpts Qwen was shown.
+    """
+    if terms_are_cited(question, citations, evidence):
+        return answer, citations
+    return "I don't know.", []
+
+
 def chat_answer(system_prompt, prompt, response_format=None, max_tokens=300):
     payload = {
         "model": CHAT_MODEL,
