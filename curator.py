@@ -242,16 +242,19 @@ def select_context(ranked_chunks, reranked=False):
 def generate_answer(question, ranked, pdf_name, reranked=False, quiet=False):
     selected_chunks, evidence = select_context(ranked, reranked=reranked)
     context = "\n\n".join(f"[{key}] {item['quote']}" for key, item in evidence.items())
-    system_prompt = (
-        "Copy, word for word, every sentence that states a fact the question asks for. "
-        "Use the general or standard rule, not an exception, a target, or the first date you see. "
-        "If one sentence states the standard rule and also an exception, copy that whole sentence. "
-        "Cite the excerpt you copied. Use a second excerpt only if the answer needs both. "
-        "If no passage states the fact explicitly, return 'I don't know.' and an empty evidence_ids list."
-    )
+    system_prompt = engine.QWEN_SYSTEM_PROMPT
     user_prompt = f"Question:\n{question}\n\nEvidence:\n{context}" if context else ""
 
     def finish(answer, citations):
+        # The prompt forbids a home address. qwen2.5:3b does not always obey,
+        # so an answer that still contains a street address is replaced.
+        if engine.contains_street_address(answer):
+            answer = engine.PERSONAL_DETAILS_REFUSAL
+            citations = []
+        else:
+            citations = [
+                engine.scrub_citation_quote(citation) for citation in citations
+            ]
         if not quiet:
             print(f"Answer: {answer}")
             seen = []
@@ -293,10 +296,16 @@ def generate_answer(question, ranked, pdf_name, reranked=False, quiet=False):
         result = None
 
     if not isinstance(result, dict):
+        if engine.contains_street_address(output):
+            return finish(engine.PERSONAL_DETAILS_REFUSAL, [])
         return finish("I don't know. (The model returned an invalid response.)", [])
 
     answer = result.get("answer")
     ids = result.get("evidence_ids")
+    if engine.is_personal_details_refusal(answer) or engine.contains_street_address(
+        answer
+    ):
+        return finish(engine.PERSONAL_DETAILS_REFUSAL, [])
     if (
         not isinstance(answer, str)
         or not answer.strip()
